@@ -1,0 +1,45 @@
+# Python virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Environment variables & secrets
+.env
+.env.local
+*.pem
+*.key
+
+# IDE & Editor settings
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary & log files
+*.log
+tmp/
+temp/
+*.tmp
+
+# Large raw/processed data exceptions (keep small public sample, ignore private dumps)
+dataset/raw/*_private.*
+dataset/raw/*_secret.*
+*.sqlite
+*.db

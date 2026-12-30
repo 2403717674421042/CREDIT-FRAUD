@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}CreditGuard – Loan Default Prediction{% endblock %}
+{% block page_title %}Loan Default Prediction{% endblock %}
+{% block page_subtitle %}Enter borrower details to estimate default probability and inspect influencing factors{% endblock %}
+
+{% block content %}
+<div class="cg-disclaimer mb-4 d-flex align-items-start gap-3">
+  <i class="bi bi-shield-exclamation text-info fs-5 mt-1"></i>
+  <div>
+    <strong>Experimental Decision-Support Tool:</strong> Risk bands are configurable cutoffs
+    (Low &lt; {{ (risk_thresholds.low_max * 100)|int }}%,
+    Medium {{ (risk_thresholds.low_max * 100)|int }}%&ndash;{{ (risk_thresholds.medium_max * 100)|int }}%,
+    High &ge; {{ (risk_thresholds.medium_max * 100)|int }}%) and are <strong>not</strong> universal lending standards.
+    Model attributions describe statistical association, not causation.
+  </div>
+</div>
+
+{% if error_message %}
+<div class="cg-alert-error mb-4" role="alert">
+  <i class="bi bi-exclamation-octagon-fill me-2"></i><strong>Validation / System Error:</strong> {{ error_message }}
+</div>
+{% endif %}
+
+<div class="row g-4">
+  <!-- Input Form -->
+  <div class="col-lg-7">
+    <div class="cg-card">
+      <div class="card-title-row">
+        <div>
+          <h3 class="card-heading">Borrower &amp; Loan Profile</h3>
+          <p class="card-sub">All 10 financial attributes are validated before preprocessing and inference</p>
+        </div>
+        <button type="button" class="btn btn-cg-outline btn-sm" id="fillSampleBtn">
+          <i class="bi bi-magic me-1"></i>Load Example
+        </button>
+      </div>
+
+      <form method="POST" action="{{ url_for('predict') }}" id="predictionForm" novalidate>
+        <div class="row g-3">
+          <!-- Model Selector -->
+          <div class="col-12">
+            <label for="model_choice" class="form-label cg-label">Prediction Model</label>
+            <select class="form-select cg-select" id="model_choice" name="model_choice">
+              <option value="best" {% if selected_model == 'best' %}selected{% endif %}>
+                Auto-Select Best Model ({{ champion_model or 'Champion' }})
+              </option>
+              <option value="random_forest" {% if selected_model == 'random_forest' %}selected{% endif %}>
+                Random Forest Classifier
+              </option>
+              <option value="logistic_regression" {% if selected_model == 'logistic_regression' %}selected{% endif %}>
+                Logistic Regression
+              </option>
+            </select>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="person_age" class="form-label cg-label">Age (Years)</label>
+            <input type="number" step="1" min="{{ numeric_bounds.person_age[0] }}" max="{{ numeric_bounds.person_age[1] }}"
+              class="form-control cg-input" id="person_age" name="person_age"
+              value="{{ form_values.get('person_age', '29') }}" required>
+            <div class="cg-helper">Range: {{ numeric_bounds.person_age[0] }} &ndash; {{ numeric_bounds.person_age[1] }}</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="person_income" class="form-label cg-label">Annual Income ($)</label>
+            <input type="number" step="100" min="{{ numeric_bounds.person_income[0] }}" max="{{ numeric_bounds.person_income[1] }}"
+              class="form-control cg-input" id="person_income" name="person_income"
+              value="{{ form_values.get('person_income', '62000') }}" required>
+            <div class="cg-helper">Gross annual income in USD</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="person_emp_length" class="form-label cg-label">Employment Length (Years)</label>
+            <input type="number" step="0.5" min="{{ numeric_bounds.person_emp_length[0] }}" max="{{ numeric_bounds.person_emp_length[1] }}"
+              class="form-control cg-input" id="person_emp_length" name="person_emp_length"
+              value="{{ form_values.get('person_emp_length', '5') }}" required>
+            <div class="cg-helper">Total years of employment</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="loan_amnt" class="form-label cg-label">Loan Amount ($)</label>
+            <input type="number" step="100" min="{{ numeric_bounds.loan_amnt[0] }}" max="{{ numeric_bounds.loan_amnt[1] }}"
+              class="form-control cg-input" id="loan_amnt" name="loan_amnt"
+              value="{{ form_values.get('loan_amnt', '12000') }}" required>
+            <div class="cg-helper" id="ltiPreview">Estimated Loan-to-Income Ratio: --</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="loan_int_rate" class="form-label cg-label">Interest Rate (%)</label>
+            <input type="number" step="0.01" min="{{ numeric_bounds.loan_int_rate[0] }}" max="{{ numeric_bounds.loan_int_rate[1] }}"
+              class="form-control cg-input" id="loan_int_rate" name="loan_int_rate"
+              value="{{ form_values.get('loan_int_rate', '11.25') }}" required>
+            <div class="cg-helper">Annual interest rate (1% &ndash; 40%)</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="cb_person_cred_hist_length" class="form-label cg-label">Credit History Length (Years)</label>
+            <input type="number" step="1" min="{{ numeric_bounds.cb_person_cred_hist_length[0] }}" max="{{ numeric_bounds.cb_person_cred_hist_length[1] }}"
+              class="form-control cg-input" id="cb_person_cred_hist_length" name="cb_person_cred_hist_length"
+              value="{{ form_values.get('cb_person_cred_hist_length', '6') }}" required>
+            <div class="cg-helper">Length of credit bureau history</div>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="loan_intent" class="form-label cg-label">Loan Intent</label>
+            <select class="form-select cg-select" id="loan_intent" name="loan_intent" required>
+              {% for opt in categorical_options.loan_intent %}
+              <option value="{{ opt }}" {% if form_values.get('loan_intent', 'EDUCATION') == opt %}selected{% endif %}>
+                {{ opt.replace('DEBTCONSOLIDATION', 'Debt Consolidation').replace('HOMEIMPROVEMENT', 'Home Improvement').title() }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="loan_grade" class="form-label cg-label">Loan Grade</label>
+            <select class="form-select cg-select" id="loan_grade" name="loan_grade" required>
+              {% for opt in categorical_options.loan_grade %}
+              <option value="{{ opt }}" {% if form_values.get('loan_grade', 'B') == opt %}selected{% endif %}>
+                Grade {{ opt }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="person_home_ownership" class="form-label cg-label">Home Ownership</label>
+            <select class="form-select cg-select" id="person_home_ownership" name="person_home_ownership" required>
+              {% for opt in categorical_options.person_home_ownership %}
+              <option value="{{ opt }}" {% if form_values.get('person_home_ownership', 'RENT') == opt %}selected{% endif %}>
+                {{ opt.title() }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="col-sm-6">
+            <label for="cb_person_default_on_file" class="form-label cg-label">Previous Default History</label>
+            <select class="form-select cg-select" id="cb_person_default_on_file" name="cb_person_default_on_file" required>
+              <option value="N" {% if form_values.get('cb_person_default_on_file', 'N') == 'N' %}selected{% endif %}>No (N)</option>
+              <option value="Y" {% if form_values.get('cb_person_default_on_file') == 'Y' %}selected{% endif %}>Yes (Y)</option>
+            </select>
+          </div>
+
+          <div class="col-12 mt-3">
+            <button type="submit" class="btn btn-cg-primary w-100 py-2 fs-6">
+              <i class="bi bi-cpu-fill me-2"></i>Predict Risk
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Result Panel -->
+  <div class="col-lg-5">
+    {% if result %}
+    <div class="cg-card h-100">
+      <div class="card-title-row mb-2">
+        <div>
+          <h3 class="card-heading">Risk Assessment Result</h3>
+          <p class="card-sub">{{ result.model_name }}</p>
+        </div>
+        <span class="badge-pill badge-{{ 'success' if result.risk.badge_class == 'success' else ('warn' if result.risk.badge_class == 'warning' else 'danger') }}">
+          {{ result.risk.category }}
+        </span>
+      </div>
+
+      {% for w in result.warnings %}
+      <div class="cg-alert-warn mb-3">
+        <i class="bi bi-exclamation-triangle me-1"></i>{{ w }}
+      </div>
+      {% endfor %}
+
+      <!-- Gauge -->
+      <div class="risk-gauge-wrap">
+        <div class="risk-ring" style="--ring-color: {{ result.risk.color }}; --ring-deg: {{ (result.default_probability * 360)|round(1) }}deg;">
+          <div class="risk-ring-inner">
+            <div class="risk-prob-num" style="color: {{ result.risk.color }};">{{ "%.1f"|format(result.default_probability_pct) }}%</div>
+            <div class="risk-prob-label">Default Prob.</div>
+          </div>
+        </div>
+        <div class="mt-3 text-center">
+          <div class="fw-bold fs-5">{{ result.risk.category }}</div>
+          <div class="small text-secondary mt-1">{{ result.risk.summary }}</div>
+        </div>
+      </div>
+
+      <!-- Summary Chips -->
+      <div class="row g-2 my-3 text-center">
+        <div class="col-4">
+          <div class="p-2 rounded-3" style="background: rgba(12,22,38,0.8); border: 1px solid var(--border-subtle);">
+            <div class="text-muted" style="font-size: 0.68rem;">Binary Label</div>
+            <div class="fw-bold small mt-1">{{ result.predicted_label }}</div>
+          </div>
+        </div>
+        <div class="col-4">
+          <div class="p-2 rounded-3" style="background: rgba(12,22,38,0.8); border: 1px solid var(--border-subtle);">
+            <div class="text-muted" style="font-size: 0.68rem;">Loan/Income</div>
+            <div class="fw-bold small mono mt-1">{{ result.loan_to_income_pct }}%</div>
+          </div>
+        </div>
+        <div class="col-4">
+          <div class="p-2 rounded-3" style="background: rgba(12,22,38,0.8); border: 1px solid var(--border-subtle);">
+            <div class="text-muted" style="font-size: 0.68rem;">Non-Default</div>
+            <div class="fw-bold small mono mt-1 text-success">{{ "%.1f"|format(result.non_default_probability_pct) }}%</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Local Contributing Factors -->
+      <div class="mt-3">
+        <div class="fw-bold small text-uppercase text-muted mb-2" style="letter-spacing: 0.06em;">
+          Factors Influencing This Prediction (Non-Causal)
+        </div>
+        {% set max_abs = (result.top_factors | map(attribute='abs_contribution') | max) if result.top_factors else 1 %}
+        {% for f in result.top_factors %}
+        {% set bar_pct = ((f.abs_contribution / max_abs) * 100) if max_abs > 0 else 0 %}
+        <div class="factor-item">
+          <div class="d-flex justify-content-between align-items-center small">
+            <span>
+              <strong class="text-light">{{ f.label }}</strong>
+              <span class="text-muted ms-1">({{ f.value }})</span>
+            </span>
+            <span class="mono {% if f.direction == 'increases' %}text-danger{% elif f.direction == 'decreases' %}text-success{% else %}text-secondary{% endif %}">
+              {% if f.direction == 'increases' %}<i class="bi bi-arrow-up-short"></i>+Risk{% elif f.direction == 'decreases' %}<i class="bi bi-arrow-down-short"></i>-Risk{% else %}Impact{% endif %}
+            </span>
+          </div>
+          <div class="factor-bar-bg">
+            <div class="factor-bar-fill" style="width: {{ bar_pct|round(1) }}%; background: {% if f.direction == 'increases' %}#ef4444{% elif f.direction == 'decreases' %}#10b981{% else %}#3b82f6{% endif %};"></div>
+          </div>
+        </div>
+        {% endfor %}
+        <div class="text-muted" style="font-size: 0.71rem;">Method: {{ result.explain_method }}</div>
+      </div>
+
+      <!-- Next Steps -->
+      <div class="mt-4 pt-3 border-top" style="border-color: var(--border-subtle) !important;">
+        <div class="fw-bold small text-uppercase text-muted mb-2" style="letter-spacing: 0.06em;">
+          Suggested Review Steps
+        </div>
+        <ul class="small text-secondary ps-3 mb-0">
+          {% for step in result.risk.next_steps %}
+          <li class="mb-1">{{ step }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+    {% else %}
+    <div class="cg-card h-100 d-flex flex-column justify-content-center align-items-center text-center py-5">
+      <div class="kpi-icon kpi-blue mb-3" style="width: 64px; height: 64px; font-size: 1.8rem;">
+        <i class="bi bi-shield-check"></i>
+      </div>
+      <h4 class="card-heading mb-2">Ready for Risk Assessment</h4>
+      <p class="small text-secondary px-3 mb-4">
+        Complete the borrower financial profile and click <strong>Predict Risk</strong> to compute default probability,
+        risk tier classification, SHAP feature contributions, and recommended review steps.
+      </p>
+      <div class="w-100 px-3 text-start">
+        <div class="small fw-semibold text-muted mb-2">Configured Risk Tiers</div>
+        <div class="d-flex justify-content-between small py-1 border-bottom" style="border-color: var(--border-subtle) !important;">
+          <span class="text-success"><i class="bi bi-circle-fill me-2" style="font-size: 0.55rem;"></i>Low Risk</span>
+          <span class="mono">&lt; {{ (risk_thresholds.low_max * 100)|int }}%</span>
+        </div>
+        <div class="d-flex justify-content-between small py-1 border-bottom" style="border-color: var(--border-subtle) !important;">
+          <span class="text-warning"><i class="bi bi-circle-fill me-2" style="font-size: 0.55rem;"></i>Medium Risk</span>
+          <span class="mono">{{ (risk_thresholds.low_max * 100)|int }}% &ndash; {{ (risk_thresholds.medium_max * 100)|int }}%</span>
+        </div>
+        <div class="d-flex justify-content-between small py-1">
+          <span class="text-danger"><i class="bi bi-circle-fill me-2" style="font-size: 0.55rem;"></i>High Risk</span>
+          <span class="mono">&ge; {{ (risk_thresholds.medium_max * 100)|int }}%</span>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const incInput = document.getElementById('person_income');
+    const amtInput = document.getElementById('loan_amnt');
+    const preview = document.getElementById('ltiPreview');
+    const sampleBtn = document.getElementById('fillSampleBtn');
+
+    function updateLti() {
+      const inc = parseFloat(incInput.value);
+      const amt = parseFloat(amtInput.value);
+      if (inc > 0 && amt >= 0) {
+        const pct = ((amt / inc) * 100).toFixed(1);
+        preview.textContent = `Estimated Loan-to-Income Ratio: ${pct}%`;
+      } else {
+        preview.textContent = 'Estimated Loan-to-Income Ratio: --';
+      }
+    }
+    if (incInput && amtInput && preview) {
+      incInput.addEventListener('input', updateLti);
+      amtInput.addEventListener('input', updateLti);
+      updateLti();
+    }
+
+    if (sampleBtn) {
+      const examples = [
+        { person_age: 26, person_income: 32000, person_emp_length: 1, loan_amnt: 15000, loan_int_rate: 16.4, cb_person_cred_hist_length: 3, loan_intent: 'DEBTCONSOLIDATION', loan_grade: 'D', person_home_ownership: 'RENT', cb_person_default_on_file: 'Y' },
+        { person_age: 38, person_income: 95000, person_emp_length: 10, loan_amnt: 8000, loan_int_rate: 7.5, cb_person_cred_hist_length: 12, loan_intent: 'HOMEIMPROVEMENT', loan_grade: 'A', person_home_ownership: 'MORTGAGE', cb_person_default_on_file: 'N' },
+      ];
+      let idx = 0;
+      sampleBtn.addEventListener('click', () => {
+        const ex = examples[idx % examples.length];
+        Object.keys(ex).forEach((k) => {
+          const el = document.getElementById(k);
+          if (el) el.value = ex[k];
+        });
+        idx += 1;
+        updateLti();
+      });
+    }
+  });
+</script>
+{% endblock %}

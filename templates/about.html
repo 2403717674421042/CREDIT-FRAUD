@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}CreditGuard – About Project{% endblock %}
+{% block page_title %}About Project{% endblock %}
+{% block page_subtitle %}Methodology, Dataset Documentation, Limitations &amp; Architecture{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="cg-card mb-4">
+      <h3 class="card-heading mb-2">Project Objective &amp; Problem Statement</h3>
+      <p class="text-secondary small" style="line-height: 1.7;">
+        Credit risk assessment is a central problem in retail banking and fintech lending. Traditional rule-based
+        credit screening can miss non-linear interactions across borrower income, loan-to-income burden, interest rate,
+        credit grade, and historical default status. <strong>CreditGuard</strong> provides an end-to-end, reproducible
+        machine learning workflow that estimates loan default probability and supports human underwriters with
+        transparent, non-causal feature attributions.
+      </p>
+      <p class="text-secondary small mb-0" style="line-height: 1.7;">
+        Because loan default datasets are imbalanced (most borrowers repay), this system intentionally avoids relying
+        on accuracy alone. Instead, preprocessing and <strong>SMOTE</strong> resampling are encapsulated strictly within
+        cross-validation folds, and models are evaluated with <strong>ROC-AUC</strong>, <strong>Precision-Recall AUC</strong>,
+        <strong>Default-Class Recall</strong>, <strong>Precision</strong>, and <strong>F1-Score</strong>.
+      </p>
+    </div>
+
+    <div class="cg-card mb-4">
+      <h3 class="card-heading mb-3">Dataset Details</h3>
+      {% if metadata %}
+      <div class="table-responsive">
+        <table class="table cg-table">
+          <tbody>
+            <tr><td class="text-muted">Dataset Name</td><td class="fw-semibold">{{ metadata.dataset_name }}</td></tr>
+            <tr><td class="text-muted">Synthetic Flag</td><td>{{ "Yes (Synthetic)" if metadata.is_synthetic else "No (Public Real-World Dataset)" }}</td></tr>
+            <tr><td class="text-muted">Raw Records</td><td class="mono">{{ "{:,}".format(metadata.raw_summary.rows) }} rows &times; {{ metadata.raw_summary.columns }} columns</td></tr>
+            <tr><td class="text-muted">Cleaned Records</td><td class="mono">{{ "{:,}".format(metadata.cleaning_report.final_rows) }} rows (removed {{ metadata.cleaning_report.duplicates_removed }} duplicates, {{ metadata.cleaning_report.impossible_outliers_removed }} impossible outliers)</td></tr>
+            <tr><td class="text-muted">Train / Test Split</td><td class="mono">{{ "{:,}".format(metadata.train_rows) }} / {{ "{:,}".format(metadata.test_rows) }} (Stratified 80/20)</td></tr>
+            <tr><td class="text-muted">Target Variable</td><td><code>loan_status</code> (0 = No Default, 1 = Default)</td></tr>
+            <tr><td class="text-muted">Source Reference</td><td><a href="{{ metadata.dataset_kaggle_url }}" target="_blank" rel="noopener" class="text-info">Kaggle Credit Risk Dataset</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="small text-secondary mb-0">Run <code>python src/train.py</code> to populate dataset inspection statistics.</p>
+      {% endif %}
+    </div>
+
+    <div class="cg-card mb-4">
+      <h3 class="card-heading mb-3">Algorithms &amp; Evaluation Strategy</h3>
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="p-3 rounded-3 h-100" style="background: rgba(12,22,38,0.8); border: 1px solid var(--border-subtle);">
+            <h6 class="fw-bold text-info mb-1">1. Logistic Regression</h6>
+            <p class="small text-secondary mb-0">
+              Linear probabilistic baseline with L2 regularization tuned via 5-fold <code>GridSearchCV</code>.
+              Produces directly interpretable exact log-odds feature contributions.
+            </p>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="p-3 rounded-3 h-100" style="background: rgba(12,22,38,0.8); border: 1px solid var(--border-subtle);">
+            <h6 class="fw-bold text-primary mb-1">2. Random Forest Classifier</h6>
+            <p class="small text-secondary mb-0">
+              Ensemble of decision trees tuned via 5-fold <code>RandomizedSearchCV</code>. Captures complex
+              feature interactions and supports local <code>SHAP TreeExplainer</code> attributions.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cg-card">
+      <h3 class="card-heading mb-2">Limitations &amp; Responsible Use</h3>
+      <ul class="small text-secondary mb-0" style="line-height: 1.75;">
+        <li><strong>Experimental Use Only:</strong> Outputs are decision-support signals, not approved lending decisions or regulatory credit scores.</li>
+        <li><strong>Non-Causal Interpretability:</strong> Feature importance and SHAP attributions explain model behavior on observed features, not causal drivers of default.</li>
+        <li><strong>Configurable Thresholds:</strong> Risk category cutoffs (30% / 60%) are configurable defaults for demonstration and are not universal financial standards.</li>
+        <li><strong>Historical Dataset Scope:</strong> The public dataset lacks macroeconomic indicators, regional regulations, and temporal drift controls.</li>
+        <li><strong>Fairness &amp; Compliance:</strong> Production lending models require bias auditing, adverse-action testing, and regulatory governance before deployment.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="cg-card mb-4">
+      <h3 class="card-heading mb-3">Technology Stack</h3>
+      <div class="d-flex flex-wrap gap-2">
+        <span class="badge-pill badge-info">Python 3.10+</span>
+        <span class="badge-pill badge-info">Pandas</span>
+        <span class="badge-pill badge-info">NumPy</span>
+        <span class="badge-pill badge-info">Scikit-learn</span>
+        <span class="badge-pill badge-info">SMOTE (imblearn)</span>
+        <span class="badge-pill badge-info">SHAP</span>
+        <span class="badge-pill badge-info">Joblib</span>
+        <span class="badge-pill badge-info">Flask</span>
+        <span class="badge-pill badge-info">Bootstrap 5</span>
+        <span class="badge-pill badge-info">Chart.js</span>
+        <span class="badge-pill badge-info">Matplotlib</span>
+        <span class="badge-pill badge-info">Seaborn</span>
+        <span class="badge-pill badge-info">Plotly</span>
+        <span class="badge-pill badge-info">Jupyter Notebook</span>
+      </div>
+    </div>
+
+    <div class="cg-card mb-4">
+      <h3 class="card-heading mb-2">Key Repository Files</h3>
+      <ul class="small text-secondary list-unstyled mb-0 mono" style="line-height: 2;">
+        <li><i class="bi bi-file-code text-info me-2"></i>src/preprocessing.py</li>
+        <li><i class="bi bi-file-code text-info me-2"></i>src/train.py</li>
+        <li><i class="bi bi-file-code text-info me-2"></i>src/evaluation.py</li>
+        <li><i class="bi bi-file-code text-info me-2"></i>src/prediction.py</li>
+        <li><i class="bi bi-file-code text-primary me-2"></i>app.py</li>
+        <li><i class="bi bi-journal-code text-warning me-2"></i>notebooks/credit_risk_analysis.ipynb</li>
+      </ul>
+    </div>
+
+    <div class="cg-card">
+      <h3 class="card-heading mb-2">Developer &amp; License</h3>
+      <p class="small text-secondary mb-2">
+        Built as a portfolio-ready, industry-standard Data Science &amp; Machine Learning web application
+        under the <strong>MIT License</strong>.
+      </p>
+      <div class="small text-muted">
+        Repository: <code>Credit-Risk-and-Loan-Default-Prediction</code>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
